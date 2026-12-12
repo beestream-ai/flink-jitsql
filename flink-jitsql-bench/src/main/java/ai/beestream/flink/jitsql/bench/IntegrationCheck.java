@@ -120,6 +120,7 @@ public final class IntegrationCheck {
 
         int checks = 0;
         int failures = 0;
+        int onDevice = 0;
         for (Case c : CASES) {
             checks++;
             String verdict;
@@ -130,6 +131,9 @@ public final class IntegrationCheck {
                     failures++;
                     verdict = "DIFFER  " + diff(cpu.rows, gpu.rows);
                 } else {
+                    if (gpu.offloaded()) {
+                        onDevice++;
+                    }
                     verdict =
                             gpu.offloaded()
                                     ? "SAME (device)"
@@ -142,7 +146,21 @@ public final class IntegrationCheck {
             System.out.printf("  %-24s %s%n", c.name(), verdict);
         }
 
+        // Every case agreeing while none was offloaded is not a pass. It is what Flink's own
+        // planner looks like: it has no offload rewrite, so both arms ran the same CPU plan. That
+        // happens when the fork's planner modules were not installed and Maven resolved
+        // flink-table-planner from Central instead.
+        if (onDevice == 0) {
+            failures++;
+            System.out.println();
+            System.out.println(
+                    "  no case was offloaded: the planner on the classpath has no accelerator rewrite."
+                            + " Install the gpu-offload branch's flink-table-planner and"
+                            + " flink-table-planner-loader (see the README).");
+        }
+
         System.out.println();
+        System.out.printf("OFFLOADED: %d of %d%n", onDevice, checks);
         System.out.printf("CHECKS: %d, FAILURES: %d%n", checks, failures);
         if (failures > 0) {
             System.exit(1);

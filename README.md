@@ -39,9 +39,13 @@ reach a GPU.
 ## Getting it running
 
 ```bash
-# the Flink SPI, which is not released
+# the Flink SPI, which is not released: the API and runtime it adds, and the planner rewrite
+# (GpuOffloadProcessor) that offers SQL to it. Without the planner modules, Flink 2.3.0's own
+# planner from Maven Central is used, every query runs on the CPU with the right answer, and the
+# check below says so.
 git clone --branch gpu-offload https://github.com/beestream-ai/flink && cd flink
-./mvnw install -DskipTests -Dfast -pl flink-table/flink-table-common,flink-table/flink-table-runtime -am
+./mvnw install -DskipTests -Dfast \
+    -pl flink-table/flink-table-common,flink-table/flink-table-runtime,flink-table/flink-table-api-java,flink-table/flink-table-planner,flink-table/flink-table-planner-loader -am
 cd ..
 
 git clone https://github.com/beestream-ai/flink-jitsql && cd flink-jitsql
@@ -76,6 +80,9 @@ Each case says whether **the planner** put the subtree on the device, and when i
 not, the planner's own reason — `a sort key of type DOUBLE NOT NULL is not ordered on
 device`, and so on. A case that agrees while the plan held nothing offloaded has checked
 that the CPU equals the CPU; it says `SAME (cpu)` rather than counting as a device result.
+If no case at all was offloaded, the check fails: that is what a planner without the offload
+rewrite looks like (Flink's own planner from Maven Central, when the fork's planner modules were
+not installed), and every answer would otherwise agree.
 
 `(device)` is the plan's verdict, not a runtime trace: the planner does not know whether
 this TaskManager has RAPIDS, so a cuDF-served operator is offloaded in the plan and
