@@ -77,7 +77,13 @@ the cluster stays up afterwards — the job is then visible at
 
 ### Demo 3
 
-Nothing extra to run. `1-fetch.sh` clones jitllm (`beehive-lab/jitllm`) and
+**Demo 3 needs a jar that is not public.** Its query, `GpuTriagePipeline`, is in
+`beestream-ai/flink-jitsql-benchmarking`, a private repository. With access, run
+`mvn package` in a checkout beside this one, or set `LLM_PIPELINE_JAR` to the jar.
+Without it the scripts say so and skip this demo's downloads; the others are
+unaffected.
+
+Beyond that there is nothing extra to run. `1-fetch.sh` clones jitllm (`beehive-lab/jitllm`) and
 llama.cpp with the rest; `2-generate-data.sh` downloads the model and then
 finishes the setup — building both engines and the triage dataset — because
 `llm-bench-setup.sh` refuses to start without the model and the model is

@@ -48,8 +48,8 @@ else
     LABEL="CPU preprocessing + llama.cpp (separate process)"
 fi
 CLASS="ai.beestream.flink.jitsql.bench.llm.${ARM}TriagePipeline"
-JAR="$LLM_BENCH_JAR_PREFIX-${ARM}TriagePipeline.jar"
-[[ -f "$JAR" ]] || { echo "no jar at $JAR -- re-run llm-bench-setup.sh" >&2; exit 1; }
+JAR="${LLM_BENCH_JAR:-}"
+[[ -f "$JAR" ]] || { echo "no pipeline jar at ${JAR:-<unset>} -- re-run llm-bench-setup.sh" >&2; exit 1; }
 [[ -d "$LLM_BENCH_DATA" ]] || { echo "no dataset at $LLM_BENCH_DATA -- re-run llm-bench-setup.sh" >&2; exit 1; }
 
 # Always torn down, however this exits, so a failed run does not leave a cluster or a model
@@ -81,7 +81,7 @@ fi
 until curl -s localhost:8081/overview 2>/dev/null | grep -qE '"slots-available":[1-9]'; do sleep 2; done
 
 run_once() {
-    "$FLINK_HOME/bin/flink" run -c "$CLASS" "$JAR" \
+    "$FLINK_HOME/bin/flink" run -C "file://$LLM_BENCH_EXAMPLES_JAR" -c "$CLASS" "$JAR" \
         --data "$LLM_BENCH_DATA" --model "$LLM_BENCH_MODEL" \
         --binary "$LLM_BENCH_BINARY" --modes "$MODES" $EXPLAIN "${JOB_ARGS[@]}" 2>&1
 }

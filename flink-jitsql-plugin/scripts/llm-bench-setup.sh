@@ -27,6 +27,9 @@ TORNADOVM_SRC="${TORNADOVM_SRC:-$SIBLINGS/TornadoVM}"
 JITLLM_SRC="${JITLLM_SRC:-$SIBLINGS/jitllm}"
 LLAMACPP_SRC="${LLAMACPP_SRC:-$SIBLINGS/llama.cpp}"
 MODEL="${MODEL:-$JITLLM_SRC/Qwen3-0.6B-f16.gguf}"
+# The query itself -- GpuTriagePipeline and CpuTriagePipeline -- is not in this repository. It is
+# in beestream-ai/flink-jitsql-benchmarking, which is private; this is that repository's jar.
+LLM_PIPELINE_JAR="${LLM_PIPELINE_JAR:-$SIBLINGS/flink-jitsql-benchmarking/target/flink-jitsql-benchmarking-0.1.0-SNAPSHOT.jar}"
 # Same root the examples use for a corpus when they were not told one.
 WORK="${WORK:-${GPU_BENCH_DATA:-$HOME/gpu-bench-data}/flink-llm}"
 
@@ -74,6 +77,9 @@ say "checking prerequisites"
 [[ -d "$TORNADOVM_SRC" ]]    || die "no TornadoVM checkout at $TORNADOVM_SRC (set TORNADOVM_SRC)"
 [[ -d "$JITLLM_SRC" ]]       || die "no jitllm checkout at $JITLLM_SRC (set JITLLM_SRC)"
 [[ -f "$MODEL" ]]            || die "no model at $MODEL (set MODEL)"
+[[ -f "$LLM_PIPELINE_JAR" ]] || die "no pipeline jar at $LLM_PIPELINE_JAR
+  It comes from beestream-ai/flink-jitsql-benchmarking, which is private: run 'mvn package'
+  in a checkout of it and set LLM_PIPELINE_JAR to the jar."
 command -v nvidia-smi >/dev/null || die "nvidia-smi not found; this needs an NVIDIA GPU"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | sed 's/^/    GPU: /'
 
@@ -148,7 +154,7 @@ echo "    jar: $JITLLM_JAR"
 #
 # CUDA 13 split cuBLAS out of the toolkit, so a 13.x install may have nvcc and no cublas_v2.h.
 # When that is the case a shim prefix is assembled from NVIDIA's own wheels: the real toolkit
-# symlinked in, plus cuBLAS, cuDNN and nvrtc beside it. The binary keeps an RPATH into the
+# symlinked in, plus cuBLAS, nvrtc and the NVML header beside it. The binary keeps an RPATH into the
 # shim, so it needs no LD_LIBRARY_PATH afterwards -- but the shim must stay on disk.
 # ---------------------------------------------------------------------------------------
 if (( do_llamacpp )); then
@@ -156,7 +162,15 @@ if (( do_llamacpp )); then
     say "building llama.cpp (CUDA)"
     # From nvcc on PATH via scripts/env.sh, so no path is written down here; set CUDA_HOME
     # (or CUDA_REAL) on a machine where nvcc is not on PATH.
-    CUDA_REAL="${CUDA_REAL:-${CUDA_HOME:-}}"
+    if [[ -z "${CUDA_REAL:-}" ]]; then
+        CUDA_REAL="${CUDA_HOME:-}"
+        # nvcc there may be a wrapper around another toolkit's, and what matters is the
+        # headers the compiler will use, not those beside the wrapper. nvcc says where it is.
+        nvcc_dir="$(touch "$WORK/probe.cu"; "$CUDA_REAL/bin/nvcc" --dryrun -c "$WORK/probe.cu" -o /dev/null 2>&1 \
+            | sed -n 's/^#\$ _HERE_=//p' | head -1)" || true
+        rm -f "$WORK/probe.cu"
+        [[ -x "$nvcc_dir/nvcc" ]] && CUDA_REAL="$(cd "$nvcc_dir/.." && pwd)"
+    fi
     [[ -n "$CUDA_REAL" ]] || die "no CUDA toolkit found: put nvcc on PATH or set CUDA_HOME"
     CMAKE_CUDA_ARGS=()
     if [[ -f "$CUDA_REAL/include/cublas_v2.h" || -f "$CUDA_REAL/targets/x86_64-linux/include/cublas_v2.h" ]]; then
@@ -172,12 +186,13 @@ if (( do_llamacpp )); then
         ln -sfn "$CUDA_REAL/nvvm" "$SHIM/nvvm"          # nvcc finds cicc relative to itself
         ln -sfn targets/x86_64-linux/include "$SHIM/include"
         ln -sfn targets/x86_64-linux/lib     "$SHIM/lib64"
-        for pkg in "nvidia-cublas" "nvidia-cuda-nvrtc"; do
+        for pkg in "nvidia-cublas" "nvidia-cuda-nvrtc" "nvidia-nvml-dev"; do
             python3 -m pip download "$pkg" -d "$WORK/whl" --no-deps -q \
                 || die "could not fetch $pkg; a complete CUDA toolkit would avoid this"
         done
         rm -rf "$WORK/wheels" && mkdir -p "$WORK/wheels"
-        for w in "$WORK"/whl/nvidia_cublas-*.whl "$WORK"/whl/nvidia_cuda_nvrtc-*.whl; do
+        for w in "$WORK"/whl/nvidia_cublas-*.whl "$WORK"/whl/nvidia_cuda_nvrtc-*.whl \
+                 "$WORK"/whl/nvidia_nvml_dev-*.whl; do
             [[ -f "$w" ]] && unzip -qo "$w" -d "$WORK/wheels"
         done
         for d in "$WORK"/wheels/nvidia/*/include; do
@@ -211,9 +226,6 @@ if (( do_flink )); then
     ( cd "$PROVIDER_SRC" && mvn -q -DskipTests -Dspotless.check.skip=true \
         -Drat.skip=true -Dcheckstyle.skip=true install )
 fi
-EXAMPLES="$(ls "$PROVIDER_SRC"/flink-jitsql-bench/target/*-GpuTriagePipeline.jar 2>/dev/null | head -1)"
-[[ -n "$EXAMPLES" ]] || die "no example jars built -- run without --skip-flink"
-JAR_PREFIX="${EXAMPLES%-GpuTriagePipeline.jar}"
 
 # ---------------------------------------------------------------------------------------
 # 5. Deploy into the distribution
@@ -260,7 +272,9 @@ export JAVA_HOME="$JDK21"
 export TORNADOVM_HOME="$TORNADOVM_HOME"
 export FLINK_HOME="$FLINK_HOME"
 export HADOOP_CLASSPATH="$HADOOP_CP"
-export LLM_BENCH_JAR_PREFIX="$JAR_PREFIX"
+export LLM_BENCH_JAR="$LLM_PIPELINE_JAR"
+# The pipeline uses this repository's BenchData.
+export LLM_BENCH_EXAMPLES_JAR="$PROVIDER_SRC/flink-jitsql-bench/target/flink-jitsql-bench-0.1.0-SNAPSHOT.jar"
 export LLM_BENCH_MODEL="$MODEL"
 export LLM_BENCH_BINARY="$LLAMA_SERVER"
 export LLM_BENCH_DATA="$WORK/readings"
@@ -281,10 +295,13 @@ if (( do_data )); then
     "$FLINK_HOME/bin/start-cluster.sh" >/dev/null
     until curl -s localhost:8081/overview 2>/dev/null | grep -q '"slots-available":1'; do sleep 2; done
     rm -rf "$WORK/readings"
-    "$FLINK_HOME/bin/flink" run -c ai.beestream.flink.jitsql.bench.llm.GpuTriagePipeline \
-        "$JAR_PREFIX-GpuTriagePipeline.jar" --generate --rows "$ROWS" --machines "$MACHINES" \
-        --data "$WORK/readings" 2>&1 | grep -E "writing|done in" || true
+    "$FLINK_HOME/bin/flink" run -C "file://$LLM_BENCH_EXAMPLES_JAR" \
+        -c ai.beestream.flink.jitsql.bench.llm.GpuTriagePipeline \
+        "$LLM_PIPELINE_JAR" --generate --rows "$ROWS" --machines "$MACHINES" \
+        --data "$WORK/readings" > "$WORK/generate.log" 2>&1 || true
+    grep -E "writing|done in" "$WORK/generate.log" || true
     "$FLINK_HOME/bin/stop-cluster.sh" >/dev/null
+    [[ -d "$WORK/readings" ]] || die "generating the dataset failed; see $WORK/generate.log"
 fi
 
 say "setup complete"

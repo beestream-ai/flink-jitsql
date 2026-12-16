@@ -55,6 +55,23 @@ POM
 }
 
 
+# --- demo 3's query ---------------------------------------------------------
+# GpuTriagePipeline is in beestream-ai/flink-jitsql-benchmarking, which is private,
+# so on most machines there is no such jar and demo 3 cannot run. Checked before its
+# 1.44 GiB model and two engine builds rather than after them.
+: "${LLM_PIPELINE_JAR:=$(dirname "$PROVIDER_SRC")/flink-jitsql-benchmarking/target/flink-jitsql-benchmarking-0.1.0-SNAPSHOT.jar}"
+export LLM_PIPELINE_JAR
+have_llm_pipeline() { [[ -f "$LLM_PIPELINE_JAR" ]]; }
+no_llm_pipeline() {
+    cat <<TXT
+  Demo 3 needs a jar that is not in this repository:
+    $LLM_PIPELINE_JAR
+  It comes from beestream-ai/flink-jitsql-benchmarking, which is private. With
+  access, run 'mvn package' there and set LLM_PIPELINE_JAR to the jar.
+  The other demos do not need it.
+TXT
+}
+
 # --- TaskManager JVM options ----------------------------------------------
 # tornado.printKernel and tornado.print.bytecodes are read on the TASKMANAGER,
 # into static finals at class init. Setting them in JVM_ARGS reaches only the

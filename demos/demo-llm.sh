@@ -54,6 +54,7 @@ RUNNER="$PROVIDER_SRC/flink-jitsql-plugin/scripts/llm-bench-run.sh"
 : "${LLM_BENCH_WORK:=$DATA_ROOT/flink-llm}"
 ENVFILE="$LLM_BENCH_WORK/llm-bench.env"
 export LLM_BENCH_WORK
+if ! have_llm_pipeline; then no_llm_pipeline >&2; exit 2; fi
 if [[ ! -f "$ENVFILE" ]]; then
     cat >&2 <<TXT
 

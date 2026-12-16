@@ -56,7 +56,7 @@ TornadoVM, RAPIDS or Flink first.
 **The first run sets the machine up.** It says what it will do and asks before
 starting; `--yes` skips the question. It downloads the latest TornadoVM release and the
 RAPIDS libcudf that release was built for, then builds Flink and this repository.
-Budget 40-70 minutes (about 15 on a fast 20-core laptop) and 15 GB of disk. After that the
+Budget 40-70 minutes (17 measured on a fast 20-core laptop) and 15 GB of disk. After that the
 demo takes about a minute.
 
 **What you should see.** Shortened here, from an RTX 4070 Laptop GPU:
@@ -93,8 +93,8 @@ demo takes about a minute.
 - **It does not pass by accident.** If the query falls back to the CPU, or the answers
   differ, it stops with `ERROR:` and a non-zero exit code.
 
-`--rows 8000000` runs more points. [`demos/`](demos/README.md) has the longer demos:
-regular expressions over Parquet through cuDF, and SQL feeding a language model.
+`--rows 8000000` runs more points. [`demos/`](demos/README.md) has the longer demos,
+such as regular expressions over Parquet through cuDF.
 
 ## Getting it running
 

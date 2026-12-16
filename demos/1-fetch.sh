@@ -356,6 +356,9 @@ fi
 # ---------------------------------------------------------------------------
 if [[ $WITH_LLM == 1 ]]; then
     demo_banner "7/7  jitllm and llama.cpp"
+    have_llm_pipeline || { no_llm_pipeline; echo "  Skipped."; WITH_LLM=0; }
+fi
+if [[ $WITH_LLM == 1 ]]; then
     : "${JITLLM_SRC:=$DEMO_ROOT/jitllm}"
     : "${LLAMACPP_SRC:=$DEMO_ROOT/llama.cpp}"
     : "${MODEL:=$JITLLM_SRC/Qwen3-0.6B-f16.gguf}"

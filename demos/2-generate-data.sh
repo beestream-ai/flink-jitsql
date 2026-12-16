@@ -93,6 +93,11 @@ fi
 # in 1-fetch.sh. *.gguf is gitignored in the jitllm checkout, so cloning that
 # brings nothing; the file comes from Hugging Face.
 # ---------------------------------------------------------------------------
+if [[ $WITH_MODEL == 1 ]] && ! have_llm_pipeline; then
+    demo_banner "demo 3: skipped"
+    no_llm_pipeline
+    WITH_MODEL=0
+fi
 if [[ $WITH_MODEL == 1 ]]; then
     : "${JITLLM_SRC:=$DEMO_ROOT/jitllm}"
     : "${LLAMACPP_SRC:=$DEMO_ROOT/llama.cpp}"
@@ -135,7 +140,7 @@ if [[ $WITH_MODEL == 1 && -f "$MODEL" ]]; then
         # fallbacks are right for a 1-fetch tree -- but not for a machine where
         # the checkouts are somewhere else, and silently building jitllm against
         # a different TornadoVM than the cluster runs is not a failure you see.
-        if JITLLM_SRC="$JITLLM_SRC" LLAMACPP_SRC="$LLAMACPP_SRC" MODEL="$MODEL" \
+        if LLM_PIPELINE_JAR="$LLM_PIPELINE_JAR" JITLLM_SRC="$JITLLM_SRC" LLAMACPP_SRC="$LLAMACPP_SRC" MODEL="$MODEL" \
            WORK="$LLM_BENCH_WORK" JDK21="$JAVA_HOME" \
            TORNADOVM_SRC="$TORNADOVM_SRC" FLINK_SRC="$FLINK_SRC" \
            FLINK_HOME="$FLINK_HOME" \
