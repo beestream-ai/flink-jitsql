@@ -36,6 +36,17 @@ particular card.
 Only `mvn test` is needed to run the 124 unit tests. Everything else is needed to
 reach a GPU.
 
+## Try it
+
+```bash
+git clone https://github.com/beestream-ai/flink-jitsql && cd flink-jitsql
+demos/simple-demo.sh
+```
+
+One SQL query, on the GPU and then on the CPU, with part of the CUDA kernel generated
+for it. The first run offers to set the machine up, which takes 40-70 minutes because
+it builds Flink. [`demos/`](demos/README.md) has the others.
+
 ## Getting it running
 
 ```bash

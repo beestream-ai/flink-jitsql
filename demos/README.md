@@ -1,5 +1,10 @@
 # Three demos: Flink SQL on a GPU, through TornadoVM
 
+**Start with `./simple-demo.sh`.** It runs one SQL query on the GPU and then on the
+CPU, shows part of the CUDA that TornadoVM generated from the SQL, and checks that
+the two answers match. On a new machine it offers to do the setup first (40-70
+minutes, once). Everything below is the longer version.
+
 Everything here runs ordinary Flink SQL. No demo uses a hint, an annotation, a
 UDF or any syntax a device could be inferred from — the only thing a query
 author writes that they would not otherwise write is `NOT NULL` in the DDL.
