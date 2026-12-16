@@ -33,19 +33,68 @@ particular card.
 | RAPIDS libcudf | for the operators cuDF serves. `source scripts/cudf-env.sh` installs it from NVIDIA's wheels |
 | Apache Flink | the accelerator SPI, which is in no release — branch `gpu-offload` of [`beestream-ai/flink`](https://github.com/beestream-ai/flink) |
 
-Only `mvn test` is needed to run the 124 unit tests. Everything else is needed to
+Only `mvn test` is needed to run the 262 unit tests. Everything else is needed to
 reach a GPU.
 
-## Try it
+## Try it: the simple demo
 
 ```bash
 git clone https://github.com/beestream-ai/flink-jitsql && cd flink-jitsql
 demos/simple-demo.sh
 ```
 
-One SQL query, on the GPU and then on the CPU, with part of the CUDA kernel generated
-for it. The first run offers to set the machine up, which takes 40-70 minutes because
-it builds Flink. [`demos/`](demos/README.md) has the others.
+**What it is.** One ordinary Flink SQL query, run twice on a local Flink cluster: on
+the GPU, then on the CPU. It takes 2,000,000 random points on the globe, works out how
+far each is from the nearest of 20 depots, and returns the smallest and largest of
+those distances. The query does not mention a GPU. The demo shows part of the CUDA
+kernel TornadoVM compiled from it, and checks that both runs give the same answer.
+
+**What it needs.** Linux, an NVIDIA GPU, a CUDA toolkit with `nvcc`, JDK 21, Maven,
+CMake, Python 3 with pip, git and a C++20 compiler. You do not have to install
+TornadoVM, RAPIDS or Flink first.
+
+**The first run sets the machine up.** It says what it will do and asks before
+starting; `--yes` skips the question. It downloads the latest TornadoVM release and the
+RAPIDS libcudf that release was built for, then builds Flink and this repository.
+Budget 40-70 minutes (about 15 on a fast 20-core laptop) and 15 GB of disk. After that the
+demo takes about a minute.
+
+**What you should see.** Shortened here, from an RTX 4070 Laptop GPU:
+
+```text
+==> 1/2  on the GPU
+  nearest 1.9155252403898655 km, farthest 7571.8430248476325 km
+
+  TornadoVM compiled this CUDA from the SQL while the job started. The start of it,
+  up to the distance to the first depot:
+
+    while (i < n) {
+      v5 = (long long) i;
+      c0 = c0_in_data[v5];
+      c1 = c1_in_data[v5];
+      ...
+      t13 = fma(t3, t3, t12);
+      t15 = asin(pow(t13, 0.5));
+      t16 = 12742.0 * t15;
+      ...
+
+==> 2/2  the same query on the CPU
+  nearest 1.9155252403898655 km, farthest 7571.843024847634 km
+
+==> result
+  Same answer from both, to within floating-point rounding.
+```
+
+- **The distances should match these** to at least nine digits: the points are the same
+  on every machine. The last digits may differ between the GPU and the CPU, because a
+  GPU's `sin` and `asin` round differently from Java's.
+- **It is not a benchmark.** It prints no timings: at this size most of the minute is
+  starting Flink and generating the points.
+- **It does not pass by accident.** If the query falls back to the CPU, or the answers
+  differ, it stops with `ERROR:` and a non-zero exit code.
+
+`--rows 8000000` runs more points. [`demos/`](demos/README.md) has the longer demos:
+regular expressions over Parquet through cuDF, and SQL feeding a language model.
 
 ## Getting it running
 

@@ -250,7 +250,7 @@ binds a shim over RAPIDS libcudf. Needed at **build** time to compile the shim:
 
 ```bash
 python3 -m venv /tmp/cudfenv
-/tmp/cudfenv/bin/pip install --extra-index-url=https://pypi.nvidia.com libcudf-cu12
+/tmp/cudfenv/bin/pip install --extra-index-url=https://pypi.nvidia.com "libcudf-cu12==26.8.*"
 export CUDF_HOME=$(echo /tmp/cudfenv/lib/python3.*/site-packages)/libcudf
 make BACKEND=cuda     # in TornadoVM; skips the shim with a warning if absent
 ```

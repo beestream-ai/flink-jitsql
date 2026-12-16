@@ -194,18 +194,51 @@ rm -rf "$_probe"
 mkdir -p "$DEMO_ROOT" "$DATA_ROOT"
 
 # ---------------------------------------------------------------------------
-demo_banner "2/7  RAPIDS libcudf"
+demo_banner "2/7  TornadoVM"
+# ---------------------------------------------------------------------------
+if [[ $SKIP_TORNADO == 1 ]]; then
+    echo "  skipped: using ${TORNADOVM_HOME:-the one under $TORNADOVM_SRC}"
+elif [[ $TORNADO_FROM_SOURCE == 1 ]]; then
+    echo "  built from source after RAPIDS, which its cuDF shim compiles against"
+else
+    install_tornadovm_release
+fi
+
+# ---------------------------------------------------------------------------
+demo_banner "3/7  RAPIDS libcudf"
 # ---------------------------------------------------------------------------
 # The cuDF shim links against RAPIDS. It is a binary distribution, so it is
 # fetched rather than built; the pip wheels are the only packaging that does
 # not require conda.
+#
+# The RAPIDS release has to be the one the shim was compiled against, not the
+# newest. RAPIDS puts its version in every symbol (rmm::_RMM_26_8::...), so with
+# any other the TaskManager dies on "symbol lookup error" when a kernel starts.
+rapids_release() {   # the release a library was built as, or for: 26.8
+    # In a mangled name, rmm9_RMM_26_816cuda_stream_view, the next name follows
+    # with nothing between; the 9 is how long this one is.
+    local m; m="$(grep -aoE -m1 'rmm[0-9]+_RMM_[0-9]+_[0-9]+' "$1" 2>/dev/null | head -1)" || true
+    [[ "$m" =~ ^rmm([0-9]+)(_RMM_.*)$ ]] || return 0
+    m="${BASH_REMATCH[2]:0:${BASH_REMATCH[1]}}"; m="${m#_RMM_}"
+    printf '%s' "${m/_/.}"
+}
+WANT_RAPIDS=""
+if [[ $SKIP_TORNADO == 1 || $TORNADO_FROM_SOURCE == 0 ]]; then
+    WANT_RAPIDS="$(rapids_release "${TORNADOVM_HOME:-}/lib/libtornado-cudf.so")"
+fi
 if [[ -d "$RAPIDS_HOME/libcudf/lib64" ]]; then
-    echo "already at $RAPIDS_HOME"
+    HAVE_RAPIDS="$(rapids_release "$RAPIDS_HOME/librmm/lib64/librmm.so")"
+    echo "already at $RAPIDS_HOME (${HAVE_RAPIDS:-unknown release})"
+    [[ -z "$WANT_RAPIDS" || -z "$HAVE_RAPIDS" || "$WANT_RAPIDS" == "$HAVE_RAPIDS" ]] || demo_die \
+        "this TornadoVM needs RAPIDS $WANT_RAPIDS, and $RAPIDS_HOME holds $HAVE_RAPIDS.
+  Remove or rename that directory and re-run; the right release is then downloaded."
 else
-    echo "fetching RAPIDS wheels into $RAPIDS_HOME (about 1.3 GB)"
+    RAPIDS_VERSION="${RAPIDS_VERSION:-${WANT_RAPIDS:-26.8}.*}"
+    echo "fetching RAPIDS $RAPIDS_VERSION wheels into $RAPIDS_HOME (about 1.3 GB)"
     tmp="$(mktemp -d)"
     python3 -m pip install --quiet --target "$tmp" \
-        libcudf-cu12 librmm-cu12 libkvikio-cu12 rapids-logger nvidia-nvcomp-cu12 \
+        "libcudf-cu12==$RAPIDS_VERSION" "librmm-cu12==$RAPIDS_VERSION" "libkvikio-cu12==$RAPIDS_VERSION" \
+        rapids-logger nvidia-nvcomp-cu12 \
         || demo_die "pip could not fetch the RAPIDS wheels"
     mkdir -p "$RAPIDS_HOME"
     cp -r "$tmp"/* "$RAPIDS_HOME/"
@@ -215,15 +248,14 @@ for d in libcudf/lib64 librmm/lib64 libkvikio/lib64 rapids_logger/lib64 \
          nvidia/libnvcomp/lib64 libkvikio_cu12.libs; do
     [[ -d "$RAPIDS_HOME/$d" ]] || echo "  warning: $RAPIDS_HOME/$d is missing; cuDF may report itself unavailable"
 done
+_tornado_home="${TORNADOVM_HOME:-}"; _tornado_src="$TORNADOVM_SRC"
 source ./common.sh   # re-resolve now that RAPIDS exists
+# ...but not the SDK, which an env.sh from an earlier run would put back.
+TORNADOVM_SRC="$_tornado_src"; [[ -z "$_tornado_home" ]] || TORNADOVM_HOME="$_tornado_home"
+export TORNADOVM_SRC TORNADOVM_HOME
 
-# ---------------------------------------------------------------------------
-demo_banner "3/7  TornadoVM"
-# ---------------------------------------------------------------------------
 if [[ $SKIP_TORNADO == 0 ]]; then
-    if [[ $TORNADO_FROM_SOURCE == 0 ]]; then
-        install_tornadovm_release
-    else
+    if [[ $TORNADO_FROM_SOURCE == 1 ]]; then
         # env.sh from an earlier run may point at a downloaded release.
         [[ "$TORNADOVM_SRC" == "$DEMO_ROOT"/tornadovm-sdk/* ]] && TORNADOVM_SRC="$DEMO_ROOT/TornadoVM"
         ensure_repo "$TORNADOVM_SRC" "$TORNADOVM_REPO" "$TORNADOVM_BRANCH" tornadovm
