@@ -14,15 +14,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Step 1 of 3 -- fetch the three repositories at the right branches and build
-# them, then deploy the provider into the Flink distribution.
+# Step 1 of 3 -- download the latest TornadoVM release, fetch and build Flink and
+# this repository against it, then deploy the provider into the Flink distribution.
 #
 #   ./1-fetch.sh                    everything, including demo 3's jitllm and
 #                                   llama.cpp (the model comes from script 2)
 #   ./1-fetch.sh --skip-llm         the first two demos only
 #   ./1-fetch.sh --only-llm         just the demo 3 parts, onto an existing setup
 #   ./1-fetch.sh --skip-flink       when Flink is already built
-#   ./1-fetch.sh --skip-tornadovm   when the TornadoVM SDK is already built
+#   ./1-fetch.sh --skip-tornadovm   keep the TornadoVM SDK already installed
+#   ./1-fetch.sh --tornadovm-from-source   build TornadoVM's develop branch instead
+#                                   of downloading a release
+#   TORNADOVM_VERSION=8.3.0 ./1-fetch.sh   a particular release, not the latest
 #
 # Idempotent: re-running skips what is already done, so a failed step can be
 # fixed and the script re-run. Budget 40-70 minutes on a cold machine; Flink's
@@ -36,10 +39,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./common.sh
 
-SKIP_FLINK=0; SKIP_TORNADO=0; SKIP_PROVIDER=0; WITH_LLM=1
+SKIP_FLINK=0; SKIP_TORNADO=0; TORNADO_FROM_SOURCE=0; SKIP_PROVIDER=0; WITH_LLM=1
 for a in "$@"; do case "$a" in
     --skip-flink) SKIP_FLINK=1 ;;
     --skip-tornadovm) SKIP_TORNADO=1 ;;
+    --tornadovm-from-source) TORNADO_FROM_SOURCE=1 ;;
     --skip-llm) WITH_LLM=0 ;;
     --with-llm) WITH_LLM=1 ;;   # kept: it was the opt-in before the default changed
     --only-llm) SKIP_FLINK=1; SKIP_TORNADO=1; SKIP_PROVIDER=1; WITH_LLM=1 ;;
@@ -47,11 +51,11 @@ for a in "$@"; do case "$a" in
 esac; done
 
 TORNADOVM_REPO="${TORNADOVM_REPO:-https://github.com/beehive-lab/TornadoVM.git}"
-# Everything these demos need is upstream as of 2026-10-03: PRs #1167 (RMM pool),
-# #1168 (Parquet reader), #1169 (STRING columns and contains_re), #1170 (per-plan
-# device reset) and #1171 (compiler flags, strict floating point).
-TORNADOVM_BRANCH="${TORNADOVM_BRANCH:-develop}"
-FLINK_REPO="${FLINK_REPO:-https://github.com/mairooni/flink.git}"
+# "latest" is resolved when this runs, so a new TornadoVM release is picked up by
+# re-running the script. Set a version, such as 8.3.0, to stay on one.
+TORNADOVM_VERSION="${TORNADOVM_VERSION:-latest}"
+TORNADOVM_BRANCH="${TORNADOVM_BRANCH:-develop}"   # --tornadovm-from-source only
+FLINK_REPO="${FLINK_REPO:-https://github.com/beestream-ai/flink.git}"
 FLINK_BRANCH="${FLINK_BRANCH:-gpu-offload}"
 
 
@@ -85,6 +89,70 @@ ensure_repo() {
     fi
 }
 
+# The version of the newest published release, read from where releases/latest
+# redirects. Not the REST API, which rate-limits anonymous callers.
+latest_tornadovm() {
+    local url
+    url="$(curl -fsS -o /dev/null -w '%{redirect_url}' "${TORNADOVM_REPO%.git}/releases/latest")" || return 1
+    [[ "$url" == */releases/tag/v* ]] || return 1
+    printf '%s' "${url##*/v}"
+}
+
+# The Maven version matching an SDK: the kernels compiled here and the runtime
+# that loads them must come from the same one. A release records "8.3.0" and a
+# source build "8.3.1-jdk21-dev", while Maven always wants the JDK qualifier.
+sdk_maven_version() {
+    local v; v="$(sed -n 's/^version=//p' "$1/etc/tornado.release" 2>/dev/null)"
+    [[ -n "$v" ]] || return 1
+    [[ "$v" == *-jdk* ]] || v="$v-jdk21"
+    printf '%s' "$v"
+}
+
+# Download a released CUDA SDK. Each version gets its own root with the layout a
+# source build has (<root>/dist/*/*/), because that is where 3-env.sh and
+# llm-bench-setup.sh look, and two versions under one root would be ambiguous.
+install_tornadovm_release() {
+    local v="$TORNADOVM_VERSION" arch name root tmp
+    if [[ "$v" == latest ]]; then
+        v="$(latest_tornadovm)" || demo_die "could not find the latest TornadoVM release.
+  Check the network, or name a version:  TORNADOVM_VERSION=8.3.0 ./1-fetch.sh"
+        echo "  latest release: $v"
+    fi
+    v="${v#v}"; v="${v%-jdk21}"
+    case "$(uname -m)" in
+        x86_64)  arch=amd64 ;;
+        aarch64) arch=aarch64 ;;
+        *) demo_die "TornadoVM publishes no Linux CUDA SDK for $(uname -m)" ;;
+    esac
+    name="tornadovm-$v-jdk21-cuda-linux-$arch"
+    root="$DEMO_ROOT/tornadovm-sdk/$v"
+    if [[ -d "$root/dist/$name" ]]; then
+        echo "  already at $root/dist/$name"
+    else
+        mkdir -p "$root"
+        tmp="$(mktemp -d "$root/.download.XXXXXX")"
+        mkdir "$tmp/sdk"
+        echo "  downloading $name"
+        if ! curl -fL --progress-bar -o "$tmp/sdk.tar.gz" \
+                "${TORNADOVM_REPO%.git}/releases/download/v$v/$name.tar.gz" \
+           || ! tar -xzf "$tmp/sdk.tar.gz" -C "$tmp/sdk"; then
+            rm -rf "$tmp"; rmdir "$root" 2>/dev/null || true
+            demo_die "could not download or unpack $name"
+        fi
+        # Moved into place only once complete, so an interrupted run is not
+        # mistaken for an installed SDK.
+        mkdir -p "$root/dist"
+        mv "$tmp/sdk" "$root/dist/$name"
+        rm -rf "$tmp"
+    fi
+    TORNADOVM_SRC="$root"
+    TORNADOVM_HOME="$(ls -d "$root/dist/$name"/*/ | head -1)"; TORNADOVM_HOME="${TORNADOVM_HOME%/}"
+    export TORNADOVM_SRC TORNADOVM_HOME
+    # A release ships the argfile as a template; a source build writes the real one.
+    TORNADOVM_HOME="$TORNADOVM_HOME" envsubst \
+        < "$TORNADOVM_HOME/tornado-argfile.template" > "$TORNADOVM_HOME/tornado-argfile"
+}
+
 # ---------------------------------------------------------------------------
 demo_banner "1/7  preflight"
 # ---------------------------------------------------------------------------
@@ -93,7 +161,7 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 [[ -n "${JAVA_HOME:-}" ]] || demo_die "no JDK 21 found. Set JAVA_HOME to one."
 "$JAVA_HOME/bin/javac" -version 2>&1 | grep -q " 21" || demo_die "JAVA_HOME is not a JDK 21: $JAVA_HOME"
 echo "JDK      $JAVA_HOME"
-for t in mvn cmake python3 git g++; do command -v $t >/dev/null || demo_die "missing: $t"; done
+for t in mvn cmake python3 git g++ curl envsubst; do command -v $t >/dev/null || demo_die "missing: $t"; done
 
 # A CUDA toolkit that has cudnn.h lets the cuDNN and CUTLASS bindings build,
 # which the LLM demo wants for its fused attention. Without one the other two
@@ -153,27 +221,34 @@ source ./common.sh   # re-resolve now that RAPIDS exists
 demo_banner "3/7  TornadoVM"
 # ---------------------------------------------------------------------------
 if [[ $SKIP_TORNADO == 0 ]]; then
-    ensure_repo "$TORNADOVM_SRC" "$TORNADOVM_REPO" "$TORNADOVM_BRANCH" tornadovm
-    (
-      cd "$TORNADOVM_SRC"
-      # bin/compile is the canonical build: it also writes etc/tornado.backend,
-      # share/java/graalJars and the argfile, none of which a plain `mvn
-      # install` produces -- without the argfile every demo reports "no
-      # TornadoVM CUDA SDK".
-      # cuda-backend already builds cuda, cudnn-jni, cudf-jni and cutlass-jni,
-      # and cutlass-jni fetches CUTLASS itself (a sparse checkout of
-      # NVIDIA/cutlass); none of the three needs a separate step or a library
-      # installed up front.
-      python3 bin/compile --jdk jdk21 --backend cuda
-    )
-    export TORNADOVM_HOME="$(ls -d "$TORNADOVM_SRC"/dist/*/*/ | head -1)"; TORNADOVM_HOME="${TORNADOVM_HOME%/}"
-    "$TORNADOVM_HOME/bin/tornado" --devices | sed -n '1,8p'
+    if [[ $TORNADO_FROM_SOURCE == 0 ]]; then
+        install_tornadovm_release
+    else
+        # env.sh from an earlier run may point at a downloaded release.
+        [[ "$TORNADOVM_SRC" == "$DEMO_ROOT"/tornadovm-sdk/* ]] && TORNADOVM_SRC="$DEMO_ROOT/TornadoVM"
+        ensure_repo "$TORNADOVM_SRC" "$TORNADOVM_REPO" "$TORNADOVM_BRANCH" tornadovm
+        (
+          cd "$TORNADOVM_SRC"
+          # bin/compile is the canonical build: it also writes etc/tornado.backend,
+          # share/java/graalJars and the argfile, none of which a plain `mvn
+          # install` produces -- without the argfile every demo reports "no
+          # TornadoVM CUDA SDK".
+          # cuda-backend already builds cuda, cudnn-jni, cudf-jni and cutlass-jni,
+          # and cutlass-jni fetches CUTLASS itself (a sparse checkout of
+          # NVIDIA/cutlass); none of the three needs a separate step or a library
+          # installed up front.
+          python3 bin/compile --jdk jdk21 --backend cuda
+        )
+        export TORNADOVM_HOME="$(ls -d "$TORNADOVM_SRC"/dist/*/*/ | head -1)"; TORNADOVM_HOME="${TORNADOVM_HOME%/}"
+    fi
+    PATH="$JAVA_HOME/bin:$PATH" "$TORNADOVM_HOME/bin/tornado" --devices | sed -n '1,8p'
     # A missing cuDF shim is the most expensive silent failure here: the SDK
     # loads, reports CUDADriver, lists tornado.cudf in --add-modules, and every
     # cuDF region then declines and returns the right answer on the CPU. The
     # only symptom is that demo 2 takes 35 s instead of 5 s.
     if [[ -z "$(find "$TORNADOVM_HOME" -name 'libtornado-cudf.so' -print -quit)" ]]; then
-        demo_die "TornadoVM built without the cuDF shim (no libtornado-cudf.so).
+        demo_die "this TornadoVM SDK has no cuDF shim (no libtornado-cudf.so).
+  A release has shipped it since 8.1.0. For a source build:
   CUDF_HOME=${CUDF_HOME:-<unset>} RMM_HOME=${RMM_HOME:-<unset>}
   Both must be set when bin/compile runs; its cmake step produces nothing
   without them and still reports success."
@@ -201,10 +276,13 @@ demo_banner "5/7  the accelerator provider and the example jars"
 # checked out for it: doing so would switch the branch under someone who is
 # working on one, or fail outright on a dirty tree. It is only built.
 echo "provider: $PROVIDER_SRC ($(git -C "$PROVIDER_SRC" rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'not a git checkout'))"
-TVM_VERSION="$(basename "$(dirname "$TORNADOVM_HOME")" | sed -E 's/^tornadovm-(.*)-cuda-linux-amd64$/\1/')"
+TVM_VERSION="$(sdk_maven_version "$TORNADOVM_HOME")" \
+    || demo_die "cannot tell which TornadoVM this is: no version in $TORNADOVM_HOME/etc/tornado.release"
 echo "building against TornadoVM $TVM_VERSION"
+# clean, because Maven does not recompile for a changed dependency version, and
+# classes left from another TornadoVM fail at run time: "has no writeReplace()".
 (cd "$PROVIDER_SRC" && mvn -q -DskipTests -Dcheckstyle.skip -Dspotless.check.skip=true -Drat.skip=true \
-                          -Dtornado.version="$TVM_VERSION" install)
+                          -Dtornado.version="$TVM_VERSION" clean install)
 
 # ---------------------------------------------------------------------------
 demo_banner "6/7  deploying into the Flink distribution"
@@ -266,6 +344,7 @@ cat > "$DEMO_ROOT/env.sh" <<ENV
 export DEMO_ROOT="$DEMO_ROOT"
 export TORNADOVM_SRC="$TORNADOVM_SRC"
 export TORNADOVM_HOME="$TORNADOVM_HOME"
+export TORNADO_VERSION="$(sdk_maven_version "$TORNADOVM_HOME")"
 export FLINK_SRC="$FLINK_SRC"
 export FLINK_HOME="$FLINK_HOME"
 export PROVIDER_SRC="$PROVIDER_SRC"

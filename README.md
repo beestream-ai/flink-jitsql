@@ -29,7 +29,7 @@ particular card.
 | Driver | 525 or newer, for CUDA 12 |
 | JDK | **exactly 21** — TornadoVM's off-heap arrays are `java.lang.foreign`, preview on 21 and final on 22, and Flink 2.3 has no JDK 22+ profile |
 | Maven | 3.9 or newer |
-| TornadoVM | **8.1.0**, from Maven Central to compile. To reach a device: `sdk install tornadovm 8.1.0-jdk21-cuda`. The released SDK is enough, the cuDF path included — 8.1.0 ships `lib/libtornado-cudf.so` built, where earlier releases did not |
+| TornadoVM | **8.3.0**, from Maven Central to compile. To reach a device: `sdk install tornadovm 8.3.0-jdk21-cuda`. The released SDK is enough, the cuDF path included — releases since 8.1.0 ship `lib/libtornado-cudf.so` built |
 | RAPIDS libcudf | for the operators cuDF serves. `source scripts/cudf-env.sh` installs it from NVIDIA's wheels |
 | Apache Flink | the accelerator SPI, which is in no release — branch `gpu-offload` of [`beestream-ai/flink`](https://github.com/beestream-ai/flink) |
 
@@ -46,7 +46,7 @@ cd ..
 
 git clone https://github.com/beestream-ai/flink-jitsql && cd flink-jitsql
 export JAVA_HOME=/path/to/jdk-21
-export TORNADOVM_HOME=$HOME/.sdkman/candidates/tornadovm/8.1.0-jdk21-cuda
+export TORNADOVM_HOME=$HOME/.sdkman/candidates/tornadovm/8.3.0-jdk21-cuda
 source scripts/cudf-env.sh     # RAPIDS libcudf, six directories of it
 scripts/preflight.sh           # says what is wrong before a run does
 mvn install
@@ -55,7 +55,7 @@ mvn install
 Point `TORNADOVM_HOME` at the **versioned** directory, never at
 `~/.sdkman/candidates/tornadovm/current`: `current` follows whatever was installed
 last, and here it resolved to a 2.2.0 OpenCL SDK while everything was built against
-8.1.0 CUDA. `preflight.sh` catches exactly that.
+a CUDA one. `preflight.sh` catches exactly that.
 
 Every path is overridable; `scripts/env.sh` lists them and derives the rest from the
 repository root, so a clone anywhere works without editing anything.

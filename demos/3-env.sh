@@ -115,6 +115,9 @@ for _d in "$TORNADOVM_SRC"/dist/*/*/; do
     if [[ -d "$_d" ]]; then _sdk="${_d%/}"; break; fi
 done
 if [[ -n "$_sdk" ]]; then export TORNADOVM_HOME="$_sdk"; fi
+# scripts/env.sh copied TORNADOVM_HOME here before it was resolved, and
+# run-sql-demos.sh reads this one first.
+export TORNADO_SDK="${TORNADOVM_HOME:-}"
 
 export FLINK_HOME="${FLINK_HOME:-$FLINK_SRC/flink-dist/target/flink-2.3.0-bin/flink-2.3.0}"
 export DEMO_ROOT TORNADOVM_SRC FLINK_SRC PROVIDER_SRC DATA_ROOT RAPIDS_HOME

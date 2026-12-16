@@ -71,7 +71,8 @@ limitations under the License.
 			without it the provider declines the operators that use it.
 
 			To build against a TornadoVM develop install, pass its version:
-			-Dtornado.version=8.1.1-jdk21-dev.
+			-Dtornado.version=8.3.1-jdk21-dev. demos/1-fetch.sh passes the version of the
+			latest release, which may be newer than the default below.
 
 			jdk21, not jdk22plus: TornadoVM's off-heap arrays are java.lang.foreign, preview on
 			21 and final on 22, and Flink 2.3 has no JDK 22+ profile. 21-with-preview is what a
@@ -84,7 +85,7 @@ limitations under the License.
 			version bump, and the stale classes then fail at run time with
 			"Kernel entry ... has no writeReplace()".
 		-->
-		<tornado.version>8.1.0-jdk21</tornado.version>
+		<tornado.version>8.3.0-jdk21</tornado.version>
 		<jitllm.version>1.0.1-jdk21</jitllm.version>
 
 		<junit5.version>5.10.2</junit5.version>

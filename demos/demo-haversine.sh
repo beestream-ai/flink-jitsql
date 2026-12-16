@@ -16,8 +16,8 @@
 #
 # Demo 1 -- a Flink SQL expression compiled to a CUDA kernel.
 #
-#   ./demo-haversine.sh                 2,000,000 points
-#   ./demo-haversine.sh --rows 8000000
+#   ./demo-haversine.sh                 8,000,000 points
+#   ./demo-haversine.sh --rows 2000000
 #   ./demo-haversine.sh --print-kernel     the generated CUDA, in the TaskManager .out
 #   ./demo-haversine.sh --print-bytecodes  the TornadoVM bytecodes, same place
 #   ./demo-haversine.sh --cpu           the same query with the accelerator off
@@ -45,8 +45,10 @@ JAR="$PROVIDER_SRC/flink-jitsql-bench/target/HaversineSQLExample.jar"
 DATA="$DATA_ROOT/haversine-$ROWS"
 
 export HADOOP_CLASSPATH="$(hadoop_classpath)"
-OPTS=""
-[[ $ARM == cpu ]] && OPTS="-Dtable.exec.accelerator.enabled=false"
+# A program argument, not a -D: the example sets table.exec.accelerator.enabled on
+# its own TableEnvironment, which overrides anything given to the client JVM.
+ARGS=()
+[[ $ARM == cpu ]] && ARGS+=(--cpu)
 TM_FLAGS=""
 [[ $PRINT_KERNEL == 1 ]]    && TM_FLAGS="$TM_FLAGS -Dtornado.printKernel=true"
 [[ $PRINT_BYTECODES == 1 ]] && TM_FLAGS="$TM_FLAGS -Dtornado.print.bytecodes=true"
@@ -68,8 +70,13 @@ cat <<'TXT'
 TXT
 cluster_up
 trap '[[ $KEEP == 1 ]] || cluster_down; tm_opts_restore' EXIT
-JVM_ARGS="$OPTS" "$FLINK_HOME/bin/flink" run -c ai.beestream.flink.jitsql.bench.HaversineSQLExample \
-    "$JAR" "$ROWS" "$DATA" 2>&1 | grep -vE "^SLF4J|^WARNING"
+# Only decisions logged from here on are this run's. With --reuse-cluster the log
+# still holds those of earlier jobs.
+TM_LOG="$(ls -t "$FLINK_HOME"/log/*taskexecutor*.log 2>/dev/null | head -1 || true)"
+LOG_FROM=1
+[[ -n "$TM_LOG" ]] && LOG_FROM=$(( $(wc -l < "$TM_LOG") + 1 ))
+"$FLINK_HOME/bin/flink" run -c ai.beestream.flink.jitsql.bench.HaversineSQLExample \
+    "$JAR" "$ROWS" "$DATA" ${ARGS[@]+"${ARGS[@]}"} 2>&1 | grep -vE "^SLF4J|^WARNING"
 
 if [[ -n "$TM_FLAGS" ]]; then
     echo
@@ -86,7 +93,8 @@ demo_banner "where it ran"
 # static model used to decide whether to offload at all -- it is not measured
 # here and it is nothing like the end-to-end speedup, so it is cut rather than
 # shown next to a result it does not describe.
-grep -hE "Accelerated on this TaskManager|Accelerator declined" "$FLINK_HOME"/log/*taskexecutor*.log \
+tail -n "+$LOG_FROM" "${TM_LOG:-/dev/null}" \
+    | grep -E "Accelerated on this TaskManager|Accelerator declined" \
     | tail -1 | sed 's/^.*\] - //; s/: provider \([a-z]*\) claims.*/  (provider: \1)/' \
     || echo "  (no accelerator decision logged -- it ran on the CPU)"
 

@@ -41,17 +41,17 @@ fi
 export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac 2>/dev/null)" 2>/dev/null)")" 2>/dev/null)}"
 
 # The TornadoVM SDK: the directory holding bin/, lib/, share/java/tornado and etc/.
-#     sdk install tornadovm 8.1.0-jdk21-cuda
+#     sdk install tornadovm 8.3.0-jdk21-cuda
 # Point this at the versioned directory, never at ~/.sdkman/candidates/tornadovm/current --
 # `current` follows whatever was installed last, and on this machine it resolved to a 2.2.0
-# OpenCL SDK while every artifact here was built against 8.1.0 CUDA.
+# OpenCL SDK while every artifact here was built against a CUDA one.
 export TORNADOVM_HOME="${TORNADOVM_HOME:-${TORNADO_SDK:-}}"
 export TORNADO_SDK="${TORNADO_SDK:-$TORNADOVM_HOME}"
 
 # --- versions ----------------------------------------------------------------------------
 
 export JITSQL_VERSION="${JITSQL_VERSION:-0.1.0-SNAPSHOT}"
-export TORNADO_VERSION="${TORNADO_VERSION:-8.1.0-jdk21}"
+export TORNADO_VERSION="${TORNADO_VERSION:-8.3.0-jdk21}"
 export FLINK_VERSION="${FLINK_VERSION:-2.3.0}"
 
 # --- this project's own build output -------------------------------------------------------

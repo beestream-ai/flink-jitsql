@@ -44,7 +44,7 @@ mvn install
 ```
 
 Change the SPI in Flink and Flink must be reinstalled before this builds. The pom
-pins TornadoVM `8.1.0-jdk21` from Maven Central against Flink `2.3.0`, so nothing
+pins TornadoVM `8.3.0-jdk21` from Maven Central against Flink `2.3.0`, so nothing
 of TornadoVM's needs building to compile. The SDK deployed below must be the same
 version: a kernel's `writeReplace()` is emitted at compile time against a specific
 `tornado-api`, so a TaskManager running a different one fails at run time with
@@ -57,7 +57,7 @@ enabled is what a TaskManager running this actually runs on.
 ## Deploy
 
 ```bash
-TORNADOVM_HOME=/path/to/tornadovm-8.1.0-jdk21-cuda \
+TORNADOVM_HOME=/path/to/tornadovm-8.3.0-jdk21-cuda \
   flink-jitsql-plugin/scripts/gpu-cluster-setup.sh $FLINK_HOME
 ```
 

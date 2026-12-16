@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BENCH="${BENCH_REPO:-$HOME/Projects/flink-jitsql-benchmarking}"
 
 export JAVA_HOME="${JAVA_HOME:-$HOME/.sdkman/candidates/java/21.0.2-open}"
-export TORNADO_SDK="${TORNADO_SDK:-$HOME/.sdkman/candidates/tornadovm/8.1.0-jdk21-cuda}"
+export TORNADO_SDK="${TORNADO_SDK:-$HOME/.sdkman/candidates/tornadovm/8.3.0-jdk21-cuda}"
 
 fail() { echo "PRECONDITION FAILED: $*" >&2; exit 2; }
 

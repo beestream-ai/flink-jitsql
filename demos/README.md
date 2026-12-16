@@ -14,7 +14,7 @@ author writes that they would not otherwise write is `NOT NULL` in the DDL.
 
 | | | when |
 |---|---|---|
-| `./1-fetch.sh` | clones TornadoVM (`beehive-lab`, `develop`), Flink, jitllm and llama.cpp, builds them and this repository, deploys the provider into the Flink distribution | once, on a new machine |
+| `./1-fetch.sh` | downloads the latest TornadoVM release, clones Flink, jitllm and llama.cpp, builds them and this repository, deploys the provider into the Flink distribution | once, on a new machine |
 | `./2-generate-data.sh` | the log corpora (~2.4 GB), demo 3's model (1.44 GiB), and demo 3's own setup | once, on a new machine |
 | `source ./3-env.sh` | sets every path the demos need, and says what is missing | every shell |
 
@@ -33,6 +33,12 @@ This repository is not fetched by `1-fetch.sh` — the script ships inside it, s
 it is already the clone you are standing in, and it is only built. The other two
 are left alone if they are already checked out on a different branch or have
 local changes: a setup script has no business switching your branch.
+
+TornadoVM is not built from source: `1-fetch.sh` looks up the newest release on
+GitHub, downloads its CUDA SDK into `$DEMO_ROOT/tornadovm-sdk/<version>`, and
+builds this repository against that same version. Re-run it to move to a newer
+release. `TORNADOVM_VERSION=8.3.0 ./1-fetch.sh` stays on a particular one, and
+`./1-fetch.sh --tornadovm-from-source` builds the `develop` branch instead.
 
 `1-fetch.sh` needs, and checks for: an NVIDIA GPU, a CUDA toolkit whose nvcc
 accepts the host compiler, **JDK 21**, Maven, CMake, Python 3, git and a C++20
